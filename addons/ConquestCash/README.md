@@ -58,19 +58,25 @@ retaining one server transaction per item:
 - the native conquest menu and its event-parameter update are hidden while the
   addon owns the transaction, so they cannot capture local movement input;
 - consecutive conquest purchases have at least a one-second post-purchase
-  cooldown; an unanswered initial interaction is retried at most three times,
-  but validation and finalized transactions are never retried;
-- if all three Achantere interactions remain unanswered after at least one
-  successful purchase, the addon drains possible late responses, vendors the
-  safe partial batch, and retries after the normal round trip instead of
-  stopping the run;
-- if the client remains in Event status beyond the normal post-purchase
-  cooldown, the addon applies one client-side menu-release sequence, then waits
-  without sending another server transaction, vendors the safe partial batch
-  as soon as Idle returns, and continues instead of timing out;
+  cooldown; unanswered interactions are tried in bursts of at most three,
+  followed by a late-response drain and capped backoff before the next burst;
+- if an Achantere burst remains unanswered after at least one successful
+  purchase, the addon drains possible late responses, vendors the safe partial
+  batch, and returns for another purchase cycle;
+- if conquest validation itself times out, the unfinalized menu is cancelled,
+  late responses are drained, and a new menu is opened without repeating a
+  finalized purchase;
+- if the client remains in Event status at a safe purchase boundary, the addon
+  escalates from a normal local release through the verified Achantere cancel
+  and a captured-self Idle repair without submitting a purchase;
 - after arriving at Pirvidiauce, the addon gives server-side position an extra
-  moment to settle; an unanswered shop-open interaction is retried at most
-  three times, but appraisal and sale-confirmation packets are never retried;
+  moment to settle; unanswered shop opens are tried in bounded bursts with
+  capped backoff until acknowledged;
+- an unanswered shop that leaves a stale local Event status receives the same
+  captured-self repair at the pre-sale boundary, without appraising or selling
+  an item before a fresh shop acknowledgement;
+- a timed-out appraisal is safe to discard because it cannot sell an item;
+  the addon reopens the shop and appraises again;
 - the first sale is appraised and sanity-checked;
 - later sales send the native appraisal/confirm pair, one item at a time, and
   wait for the server's completed-sale response plus the inventory removal;
@@ -208,16 +214,19 @@ Buy one Royal Squire's halberd manually from Achantere, then run:
 //ccash capture stop
 ```
 
-The diagnostic file is written under
-`Windower/addons/ConquestCash/data/capture_<Character>.log`. It contains only
-the relevant parsed menu/transaction fields, not account credentials or chat.
+The optional PartyOps `lib/log_storage.lua` provider chooses the private
+diagnostic location. `capture start` prints the resolved
+`capture_<Character>.log` path, or reports that diagnostic storage is unavailable.
+The file contains only the relevant parsed menu/transaction fields, not account
+credentials or chat. Gameplay does not require the storage provider.
 
-Version `0.2.4-candidate` handles conquest validation as incoming packet
+Version `0.2.6-candidate` handles conquest validation as incoming packet
 `0x05C` (the event-work update used by retail), blocks the owned native
-conquest and shop menus, and tolerates intermittently dropped initial
-interactions at Achantere or Pirvidiauce without ever retrying a purchase or
-sale transaction. It accepts either the shop-open packet (`0x03E`) or the
-following item-list packet (`0x03C`) as acknowledgement from Pirvidiauce.
+conquest and shop menus, and keeps a confirmed run armed through dropped NPC
+responses, frame stalls, movement stalls, temporary status changes, zoning,
+logout, and response timeouts. It accepts either the shop-open packet (`0x03E`)
+or the following item-list packet (`0x03C`) as acknowledgement from
+Pirvidiauce.
 
 ## Six-client operation
 
@@ -239,16 +248,29 @@ Stop every client immediately with:
 //ccash all stop
 ```
 
-Pressing a movement key stops the focused client. Combat, zoning, an unexpected
-NPC/menu/item, loss of route progress, a changed run-owned inventory slot, a low
-appraisal, or gil-cap risk also stops that client. Only an unanswered initial
-NPC interaction can be retried. Exhausted Achantere interaction retries may
-close and vend a nonempty partial batch, because no purchase has yet been
-submitted. A completed, tracked purchase that leaves Windower reporting stale
-Event status gets one local release attempt, then waits without moving or
-sending another server transaction and vendors the partial batch when Idle
-returns. Other timeouts after validation or finalization stop without retrying
-the uncertain transaction.
+After `start confirm`, the run remains active until the conquest-point floor is
+reached or the operator uses `stop`. Combat, zoning, logout, manual movement,
+an unexpected menu or item, loss of route progress, a low appraisal, full
+Inventory, and gil-cap risk enter an automatic hold instead of deactivating the
+run. The addon checks again with capped backoff and resumes from live character
+and Inventory state when the safe conditions return.
+
+Dropped currency replies, guard menus, vendor shops, appraisals, movement
+progress, and delayed local scheduler phases all have recovery loops. A
+completed, tracked purchase that leaves Windower reporting stale Event status
+gets a graduated recovery. The addon first applies the standard local release.
+If Event persists at a boundary where no purchase was submitted, it sends only
+the verified Achantere cancel. If the server release still leaves the local
+flag stale, it rebuilds the character's own last self-update with Idle status.
+At the equivalent pre-sale vendor boundary, it uses local release and the same
+captured-self repair without inventing an unknown vendor menu ID. The partial
+batch is then vended without repeating a purchase or sale.
+
+The strict boundary is final transaction safety. Once the purchase finish or
+vendor confirmation has been sent, ConquestCash never sends it again. It waits
+as long as necessary and reconciles only from the eventual acknowledgement or
+live Inventory evidence. This avoids duplicate purchases, duplicate sales, and
+crossing the configured CP floor because of a guessed outcome.
 
 ## Commands
 
@@ -277,41 +299,62 @@ transactions are about to begin and that conflicting addons must be stopped.
 
 ## Recovery and limits
 
-- While the addon remains loaded, stopping mid-run preserves the exact acquired
-  slot list. Fix the reported problem and use `start confirm` to resume selling.
-- If Windower still reports Event status after a completed purchase, the active
-  run applies one standard local release sequence and stays in a safe release
-  wait instead of timing out. A confirmed restart may enter the same recovery
-  only when all completed halberds are already tracked and no purchase or sale
-  result is pending. The release is client-side and cannot buy an item; no
-  movement or server transaction occurs until Idle returns.
-- The local menu-release sequence follows the established recovery used by
-  EventGuard and Superwarp (credited to Ivaar). If that one attempt does not
-  restore Idle, the addon keeps waiting rather than repeatedly altering client
-  state or guessing at a server transaction.
-- A timeout after the final purchase packet is deliberately never retried. Wait
-  for the item update. If it never arrives, inspect both CP and Inventory and
-  use `//ccash resolve none confirm` only after verifying that no purchase
-  occurred.
-- A stop or timeout after a vendor confirmation is likewise never retried. A
-  delayed response is reconciled while the addon remains loaded. If it never
-  arrives, verify that the item is still in its exact slot and that gil did not
-  change, then use `//ccash resolve sale-none confirm`.
+- While the addon remains loaded, a confirmed run does not enter a terminal
+  error state. Recoverable conditions enter `recovery_hold`, preserve active
+  intent, and retry with a delay that grows to a 30-second cap. `//ccash status`
+  reports the recovery count, most recent recovery, and per-character runtime
+  log path.
+- Runtime recovery records use the optional PartyOps storage provider's
+  `runtime_<character>.log` path, shown by `//ccash status`. The file rotates
+  to `.previous` at 128 KiB. When the provider is unavailable, runtime logging
+  is disabled and gameplay continues.
+- If Windower still reports Event after an unanswered Achantere interaction,
+  the run first waits for the normal release, then sends one cancellation for
+  the exact Achantere ID, current target index, zone, and known menu ID. This
+  path cannot select the conquest item or finalize a purchase.
+- If that verified cancellation still leaves only the local status stale, the
+  addon uses a real self-update captured for the current character and changes
+  only its Status field to Idle. This escalation is limited to an unfinalized
+  guard attempt or a completed purchase whose item and server release were
+  already observed. It repeats with a bounded delay if Windower does not accept
+  the local repair.
+- A confirmed restart may enter the completed-purchase recovery only when all
+  halberds are already tracked and no purchase or sale result is pending.
+- The local menu-release and captured-self repair follow the established
+  recovery used by EventGuard and Superwarp, credited to Ivaar.
+- A timeout after the final purchase packet stays in an observation loop and is
+  deliberately never retried. The run continues automatically when the item
+  update arrives. To override an outcome that can never be observed, explicitly
+  stop first, inspect both CP and Inventory, and use
+  `//ccash resolve none confirm` only after verifying that no purchase occurred.
+- A timeout after vendor confirmation behaves the same way. A delayed response
+  or observed Inventory removal is reconciled while the addon remains loaded.
+  Manual `resolve sale-none confirm` remains an operator-only escape hatch after
+  an explicit stop and verification.
 - Do not sort or move inventory while run-owned halberds are pending. A slot
-  mismatch stops rather than selecting a replacement item.
-- An unload/client crash intentionally does not guess which pre-existing
-  halberds are expendable and a new run refuses to ignore them. After verifying
-  that **every** Royal Squire's halberd in Inventory may be sold, use
+  mismatch enters recovery and rebuilds ownership from live Inventory. During
+  an active run, every matching halberd is run-owned because start refuses any
+  untracked matching item.
+- A loaded addon retains active intent across logout and waits for the same
+  character to return to Northern San d'Oria. An addon unload, Windower exit,
+  client crash, machine shutdown, permanent disconnection, or unavailable game
+  server cannot execute a recovery loop. A new addon process intentionally does
+  not guess which pre-existing halberds are expendable. After verifying that
+  **every** Royal Squire's halberd in Inventory may be sold, use
   `//ccash adopt confirm` (or `//ccash all adopt confirm`) to restore tracking.
 - The route is a straight, collision-aware progress check, not general city
-  navigation. It stops if the direct path is obstructed.
+  navigation. If the direct path is obstructed, movement retries until the path
+  becomes usable or the operator explicitly stops the run.
 - This is third-party automation, unsupported by Square Enix and Windower. Any
   packet-injecting or unattended automation may expose the account to action.
 
 ## Attribution and license
 
+Designed and directed by Don Lawrence, with ConquestCash-specific code
+developed using OpenAI Codex.
+
 ConquestCash-specific code uses the MIT license in `LICENSE`.  The local
-menu-release sequence comes through EventGuard from Superwarp by **Akaden
+menu-release and captured-self status repair come through EventGuard from Superwarp by **Akaden
 of Asura**, whose reset functions credit **Ivaar**.  The applicable upstream
 BSD notice is retained in `ConquestCash.lua`; the MIT notice does not replace
 it.  These authors have not endorsed ConquestCash.
@@ -320,11 +363,21 @@ Upstream: <https://github.com/AkadenTK/superwarp>
 
 ## Running the tests
 
-From the repository root:
+Install the pinned dependencies described in
+[`tools/OfflineTests/README.md`](../../tools/OfflineTests/README.md), then run
+from the repository root with the Node executable used during setup:
 
 ```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File addons/ConquestCash/tests/run_tests.ps1
+./tools/OfflineTests/Invoke-Checks.ps1 -Suite ConquestCash -NodeExe 'C:/path/to/node.exe'
 ```
 
 The suite parses every Lua file and runs pure floor/inventory/route tests plus
 a complete mocked purchase, movement, appraisal, sale, and floor-stop cycle.
+
+## Read-only reporting
+
+[`tools/ConquestCashStatus`](../../tools/ConquestCashStatus/README.md) reports
+per-character CP, spendable balances and observed spending-rate ETAs using
+InventoryCore telemetry and saved ConquestCash floors. It sends no game
+commands. Its private progress history is ignored by Git; report scheduling
+is configured separately.

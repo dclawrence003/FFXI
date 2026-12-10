@@ -156,10 +156,16 @@ redistribution conditions, and disclaimer.
 
 ## ConquestCash menu recovery
 
-ConquestCash's local menu-release sequence uses the recovery sequence from
+ConquestCash's local menu-release and captured-self status repair adapt the
+recovery sequence from
 EventGuard/Superwarp by **Akaden of Asura**, with reset-function credit to
 **Ivaar**.  `ConquestCash.lua` retains the applicable upstream BSD notice.
 ConquestCash's MIT terms apply to its own code and do not replace that notice.
+
+The bounded retries, transaction reconciliation, runtime logging integration
+and read-only status reporter were designed and directed by Don Lawrence,
+with code developed using OpenAI Codex. The optional private PartyOps storage
+provider is not redistributed with ConquestCash.
 
 Upstream: <https://github.com/AkadenTK/superwarp>
 

@@ -81,6 +81,7 @@ package.preload.config = function()
             assert(path == 'data/settings_dolomedes.xml',
                 'settings are not isolated by character')
             defaults.ConquestFloor = 10000
+            defaults.RuntimeLog = false
             return defaults
         end,
         save = function(_, scope)
@@ -102,6 +103,7 @@ package.preload.packets = function()
             injected[#injected + 1] = packet
         end,
         parse = function(_, raw) return raw end,
+        build = function(packet) return packet end,
     }
 end
 
@@ -134,6 +136,11 @@ windower = {
     packets = {
         inject_incoming = function(id, data)
             local_incoming[#local_incoming + 1] = {id = id, data = data}
+            if id == 0x037 and type(data) == 'table'
+                    and tonumber(data.Player) == player.id then
+                player.status = tonumber(data.Status)
+                me.status = tonumber(data.Status)
+            end
         end,
     },
     ffxi = {
@@ -189,6 +196,8 @@ end
 
 local runtime = dofile('addons/ConquestCash/ConquestCash.lua')
 local state = runtime.state
+
+emit('incoming chunk', 0x037, {Player = player.id, Status = 0})
 
 assert(#image_objects == 3 and #text_objects == 6,
     'three-panel HUD primitives were not created')
@@ -408,7 +417,8 @@ advance(0.3)
 assert(text_objects[6].value == 'DONE',
     'HUD did not mark the floor-complete run as done')
 
--- A malformed validation response must stop before the final purchase packet.
+-- A malformed validation response must hold and recover before the final
+-- purchase packet. It must not deactivate the confirmed run.
 emit('addon command', 'floor', '0')
 assert(saved == 1, 'per-character floor was not persisted')
 emit('addon command', 'start', 'confirm')
@@ -434,7 +444,7 @@ advance(0.25)
 emit('incoming chunk', 0x05C, {
     ['Menu Parameters'] = {2, 0, 9999},
 })
-assert(not state.active and state.phase == 'error')
+assert(state.active and state.phase == 'recovery_hold')
 assert(packet_count(0x05B, function(packet)
     return packet['Option Index'] == 32800
         and packet['Automated Message'] == false
@@ -442,6 +452,7 @@ end) == finalized_before, 'invalid purchase was finalized')
 assert(last_packet(0x05B)['Option Index'] == 0,
     'invalid conquest menu was not cancelled')
 
+emit('addon command', 'stop')
 emit('addon command', 'floor', '12345')
 assert(saved == 2, 'floor did not persist after the failed-closed run')
 
@@ -519,8 +530,8 @@ assert(state.active and state.phase == 'buy_batch_settle',
     'Event-release restart did not resume after Idle returned')
 emit('addon command', 'stop')
 
--- Menu retries are bounded, and exhausting them must not send any 0x05B
--- validation/finalization packet or change the purchase counters.
+-- Each menu-open burst is bounded. Exhausting it enters a response-drain
+-- pause, then starts another safe burst without deactivating the run.
 state.acquired = {}
 state.acquired_order = {}
 items.inventory[1] = nil
@@ -543,11 +554,22 @@ for _ = 1, 2 do
 end
 assert(state.pending_purchase.menu_attempts == 3)
 advance(2.6)
-assert(not state.active and state.phase == 'error')
+assert(state.active and state.phase == 'buy_stall_drain')
 assert(state.pending_purchase.menu_attempts == 3,
     'guard interaction retry exceeded its configured bound')
 assert(packet_count(0x05B) == dialog_packets_before_exhaustion,
     'menu retry exhaustion sent a transaction packet')
+advance(5.1)
+assert(state.active and state.phase == 'buy_retry_menu')
+assert(state.pending_purchase.menu_attempts == 0,
+    'guard recovery did not reset the bounded retry burst')
+advance(1.1)
+assert(state.active and state.phase == 'buy_wait_menu'
+        and state.pending_purchase.menu_attempts == 1,
+    'guard recovery did not start the next safe retry burst')
+assert(packet_count(0x05B) == dialog_packets_before_exhaustion,
+    'guard recovery loop submitted a purchase transaction')
+emit('addon command', 'stop')
 
 -- After a nonempty partial batch, the same exhaustion should recover through
 -- the vendor round trip instead of requiring an operator restart. No purchase
@@ -622,8 +644,45 @@ assert(packet_count(0x05B, function(packet)
 end) == purchases_before_late_menu,
     'late menu recovery advanced a conquest purchase')
 
+-- If an unanswered guard interaction leaves Windower in Event, recovery first
+-- sends only the verified Achantere cancel and menu-specific local release.
+-- If Event still persists, a captured real self-update is changed to Idle.
+arm_partial_guard_stall()
+player.status = 4
+me.status = 4
+emit('incoming chunk', 0x037, {Player = player.id, Status = 4})
+local purchases_before_event_repair = packet_count(0x05B, function(packet)
+    return packet['Option Index'] == 32800
+end)
+local cancels_before_event_repair = packet_count(0x05B, function(packet)
+    return packet['Option Index'] == 0
+end)
+advance(2.6)
+assert(state.active and state.phase == 'buy_stall_drain',
+    'Event-locked guard timeout did not enter the safe drain')
+advance(0.2)
+advance(3.1)
+assert(packet_count(0x05B, function(packet)
+    return packet['Option Index'] == 0
+end) == cancels_before_event_repair + 1,
+    'stale guard Event did not receive one verified cancellation')
+assert(packet_count(0x05B, function(packet)
+    return packet['Option Index'] == 32800
+end) == purchases_before_event_repair,
+    'stale Event cancellation submitted a purchase')
+assert(player.status == 4,
+    'targeted menu release bypassed the captured-self escalation boundary')
+advance(3.1)
+assert(player.status == 0,
+    'captured self-update did not repair the persistent local Event status')
+advance(0.2)
+assert(state.active and state.phase == 'buy_batch_settle'
+        and state.pending_purchase == nil and state.acquired[1],
+    'repaired guard Event did not preserve and vend the partial batch')
+
 -- A completed purchase can leave Windower in Event status after the item and
--- release were both acknowledged. This is a safe wait, not a fatal timeout.
+-- release were both acknowledged. The same local escalation can safely repair
+-- it without sending any server transaction packet.
 state.pending_purchase = nil
 state.current_sale = nil
 state.menu = nil
@@ -638,6 +697,8 @@ items.inventory[1] = {id = 16844, count = 1, status = 0}
 items.inventory.count = 1
 me.x, me.y = guard.x, guard.y
 player.status = 4
+me.status = 4
+emit('incoming chunk', 0x037, {Player = player.id, Status = 4})
 state.active = true
 state.phase = 'buy_cooldown'
 state.phase_started = clock
@@ -652,14 +713,17 @@ assert(#injected == packets_before_release_wait,
     'post-purchase Event recovery injected a packet while status was Event')
 assert(#local_incoming == local_releases_before_wait + 2,
     'post-purchase Event recovery did not apply one local release sequence')
-advance(30.1)
-assert(state.active and state.phase == 'buy_release_wait',
-    'extended post-purchase Event status stopped the run')
+advance(3.1)
+assert(state.active and state.phase == 'buy_release_wait'
+        and player.status == 4,
+    'targeted post-purchase release skipped the safe escalation delay')
 assert(#injected == packets_before_release_wait,
-    'extended Event-release wait injected a transaction packet')
-assert(#local_incoming == local_releases_before_wait + 2,
-    'extended Event-release wait repeated the local release sequence')
-player.status = 0
+    'post-purchase Event repair injected a server transaction packet')
+assert(#local_incoming == local_releases_before_wait + 5,
+    'post-purchase Event repair omitted the targeted menu release')
+advance(3.1)
+assert(player.status == 0,
+    'post-purchase captured self-update did not restore Idle')
 advance(0.2)
 assert(state.active and state.phase == 'buy_batch_settle',
     'post-purchase Event recovery did not continue after Idle returned')
@@ -679,6 +743,7 @@ state.phase_started = clock
 state.ready_at = clock
 state.deadline = clock + 2.5
 state.vendor_menu_attempts = 1
+state.vendor_recovery_cycles = 0
 local appraisals_before_vendor_exhaustion = packet_count(0x084)
 local sale_confirms_before_vendor_exhaustion = packet_count(0x085)
 for _ = 1, 2 do
@@ -688,12 +753,190 @@ for _ = 1, 2 do
     assert(state.phase == 'vendor_wait_shop')
 end
 advance(2.6)
-assert(not state.active and state.phase == 'error')
+assert(state.active and state.phase == 'vendor_stall_drain')
 assert(state.vendor_menu_attempts == 3,
     'vendor interaction retry exceeded its configured bound')
 assert(packet_count(0x084) == appraisals_before_vendor_exhaustion
         and packet_count(0x085) == sale_confirms_before_vendor_exhaustion,
     'vendor retry exhaustion sent a sale transaction')
+advance(3.1)
+assert(state.active and state.phase == 'vendor_wait_shop'
+        and state.vendor_menu_attempts == 1,
+    'vendor recovery did not start the next safe retry burst')
+assert(packet_count(0x084) == appraisals_before_vendor_exhaustion
+        and packet_count(0x085) == sale_confirms_before_vendor_exhaustion,
+    'vendor recovery loop submitted a sale transaction')
+emit('addon command', 'stop')
+
+-- A vendor interaction can leave the same stale local Event status even when
+-- no shop packet arrives. At this pre-sale boundary, recovery may release the
+-- local event and rebuild the captured self update, but it must not appraise
+-- or confirm a sale before a fresh shop acknowledgement.
+state.pending_purchase = nil
+state.current_sale = nil
+state.menu = nil
+state.menu_final_sent = false
+state.acquired = {[1] = true}
+state.acquired_order = {1}
+items.inventory[1] = {id = 16844, count = 1, status = 0}
+items.inventory.count = 1
+me.x, me.y = vendor.x, vendor.y
+state.active = true
+state.phase = 'vendor_wait_shop'
+state.phase_started = clock
+state.ready_at = clock
+state.deadline = clock + 2.5
+state.vendor_menu_attempts = 3
+state.vendor_recovery_cycles = 0
+state.local_release_attempted = false
+state.idle_wait_phase = nil
+player.status = 4
+me.status = 4
+emit('incoming chunk', 0x037, {Player = player.id, Status = 4})
+local local_releases_before_vendor_event = #local_incoming
+local appraisals_before_vendor_event = packet_count(0x084)
+local sale_confirms_before_vendor_event = packet_count(0x085)
+advance(2.6)
+assert(state.active and state.phase == 'vendor_stall_drain',
+    'Event-locked vendor timeout did not enter the safe drain')
+advance(0.2)
+advance(3.1)
+assert(player.status == 4
+        and #local_incoming == local_releases_before_vendor_event + 4,
+    'vendor Event escalation skipped its safe local-release boundary')
+assert(packet_count(0x084) == appraisals_before_vendor_event
+        and packet_count(0x085) == sale_confirms_before_vendor_event,
+    'vendor Event release submitted a sale transaction')
+advance(3.1)
+assert(player.status == 0,
+    'vendor captured self-update did not restore Idle')
+advance(0.2)
+assert(state.active and state.phase == 'vendor_wait_shop'
+        and state.vendor_menu_attempts == 1,
+    'repaired vendor Event did not restart the shop-open sequence')
+assert(packet_count(0x084) == appraisals_before_vendor_event
+        and packet_count(0x085) == sale_confirms_before_vendor_event,
+    'repaired vendor Event bypassed the shop acknowledgement')
+emit('addon command', 'stop')
+
+-- A long client frame gap may pass a local scheduling deadline. The delayed
+-- action must continue instead of converting the confirmed run into a stop.
+state.pending_purchase = nil
+state.current_sale = nil
+state.menu = nil
+state.menu_final_sent = false
+state.active = true
+state.phase = 'start_delay'
+state.ready_at = clock
+state.deadline = clock + 1
+local deactivations_before_scheduler_gap = state.active
+advance(5)
+assert(deactivations_before_scheduler_gap and state.active
+        and state.phase == 'move_vendor',
+    'missed local scheduler deadline deactivated the run')
+emit('addon command', 'stop')
+
+-- Combat and other temporary character states enter an armed hold. Once Idle
+-- returns, recovery rebuilds ownership and resumes the correct route.
+state.active = true
+state.phase = 'move_vendor'
+state.ready_at = clock
+state.deadline = nil
+player.status = 1
+advance(0.2)
+assert(state.active and state.phase == 'recovery_hold',
+    'combat interruption deactivated the run')
+player.status = 0
+advance(3.1)
+assert(state.active and state.phase == 'move_vendor',
+    'automatic hold did not resume after Idle returned')
+emit('addon command', 'stop')
+
+-- A finalized purchase timeout is an observation loop, never a duplicate
+-- finish packet. Inventory evidence completes it when it eventually arrives.
+state.acquired = {}
+state.acquired_order = {}
+items.inventory[1] = nil
+items.inventory.count = 0
+state.pending_purchase = {
+    before = {}, cp_before = 4000, item_received = false,
+    release_received = false, slot = nil, final_at = clock - 1,
+    saw_event_status = false, menu_attempts = 1, recovery_cycles = 0,
+}
+state.current_sale = nil
+state.menu = nil
+state.menu_final_sent = true
+state.cp = 4000
+state.planned = 1
+state.cycle_purchased = 0
+state.active = true
+state.phase = 'buy_wait_result'
+state.ready_at = clock
+state.deadline = clock + 1
+local purchase_finishes_before_result_wait = packet_count(0x05B, function(packet)
+    return packet['Option Index'] == 32800
+        and packet['Automated Message'] == false
+end)
+advance(1.1)
+assert(state.active and state.phase == 'buy_wait_result',
+    'finalized purchase timeout did not remain in reconciliation')
+assert(packet_count(0x05B, function(packet)
+    return packet['Option Index'] == 32800
+        and packet['Automated Message'] == false
+end) == purchase_finishes_before_result_wait,
+    'finalized purchase was resubmitted after a timeout')
+items.inventory[1] = {id = 16844, count = 1, status = 0}
+items.inventory.count = 1
+emit('incoming chunk', 0x01F, {
+    Item = 16844, Bag = 0, Index = 1, Count = 1, Status = 0,
+})
+assert(state.active and state.phase == 'buy_batch_settle'
+        and state.acquired[1],
+    'late purchase inventory evidence was not reconciled')
+emit('addon command', 'stop')
+
+-- A finalized sale timeout likewise waits without another confirmation. If
+-- the live inventory later proves the item is gone, recovery reconciles it.
+state.pending_purchase = nil
+state.menu_final_sent = false
+state.acquired = {[1] = true}
+state.acquired_order = {1}
+items.inventory[1] = {id = 16844, count = 1, status = 0}
+items.inventory.count = 1
+state.current_sale = {
+    index = 1, price = 4183, sale_response = false, final_sent = true,
+}
+state.active = true
+state.phase = 'sale_wait_confirm'
+state.ready_at = clock
+state.deadline = clock + 1
+local sale_confirms_before_result_wait = packet_count(0x085)
+local sold_before_result_wait = state.sold
+advance(1.1)
+assert(state.active and state.phase == 'sale_wait_confirm',
+    'finalized sale timeout did not remain in reconciliation')
+assert(packet_count(0x085) == sale_confirms_before_result_wait,
+    'finalized sale was resubmitted after a timeout')
+items.inventory[1] = nil
+items.inventory.count = 0
+advance(30.1)
+assert(state.active and state.phase == 'vendor_batch_settle'
+        and state.sold == sold_before_result_wait + 1,
+    'late sale inventory evidence was not reconciled')
+assert(packet_count(0x085) == sale_confirms_before_result_wait,
+    'sale reconciliation emitted another confirmation')
+emit('addon command', 'stop')
+
+-- Logout preserves the active intent in recovery_hold. Only the explicit stop
+-- below is allowed to deactivate it.
+state.active = true
+state.phase = 'start_delay'
+state.ready_at = clock
+state.deadline = nil
+emit('logout')
+assert(state.active and state.phase == 'recovery_hold',
+    'logout discarded the confirmed run intent')
+emit('addon command', 'stop')
 
 -- Match THHUD's placement workflow: any panel drags the coordinated strip,
 -- and leaving configuration mode persists the per-character position.
