@@ -1,0 +1,24 @@
+{
+  "package": "lupa",
+  "version": "2.6",
+  "cp311": {
+    "filename": "lupa-2.6-cp311-cp311-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/6f/9a/6f2af98aa5d771cea661f66c8eb8f53772ec1ab1dfbce24126cfcd189436/lupa-2.6-cp311-cp311-win_amd64.whl",
+    "sha256": "9505ae600b5c14f3e17e70f87f88d333717f60411faca1ddc6f3e61dce85fa9e"
+  },
+  "cp312": {
+    "filename": "lupa-2.6-cp312-cp312-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/b8/15/5121e68aad3584e26e1425a5c9a79cd898f8a152292059e128c206ee817c/lupa-2.6-cp312-cp312-win_amd64.whl",
+    "sha256": "c735a1ce8ee60edb0fe71d665f1e6b7c55c6021f1d340eb8c865952c602cd36f"
+  },
+  "cp313": {
+    "filename": "lupa-2.6-cp313-cp313-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/f9/b4/55e885834c847ea610e111d87b9ed4768f0afdaeebc00cd46810f25029f6/lupa-2.6-cp313-cp313-win_amd64.whl",
+    "sha256": "b1335a5835b0a25ebdbc75cf0bda195e54d133e4d994877ef025e218c2e59db9"
+  },
+  "cp314": {
+    "filename": "lupa-2.6-cp314-cp314-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/c5/de/df71896f25bdc18360fdfa3b802cd7d57d7fede41a0e9724a4625b412c85/lupa-2.6-cp314-cp314-win_amd64.whl",
+    "sha256": "b74f944fe46c421e25d0f8692aef1e842192f6f7f68034201382ac440ef9ea67"
+  }
+}

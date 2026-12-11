@@ -21,7 +21,7 @@ with the addon manifest.
 
 ## Run tests
 
-GitHub runs the same eleven suites on pull requests and changes to main using a
+GitHub runs the configured suites on pull requests and changes to main using a
 Windows runner, Node 24.18.0, Python 3.11 and the locked Lua packages.  Actions
 are pinned to exact commits.  Reports are retained as workflow artifacts for
 14 days.  This checks source without a Windower install or private PartyOps
@@ -34,6 +34,9 @@ Run all configured suites with one command:
 ```
 
 Use `-Suite LocusPuller` (or another configured addon name) for a focused run.
+Use `-Suite Supplies` for actual Lua 5.1 compilation and 40 simulated vendor
+scenarios covering the addon entry, six stock profiles and Grape Daifuku day
+orders. Native Windower packet encoding and retail behavior remain separate.
 Add `-RecordIncident <incident-id>` to save the verified report automatically
 in the operator's existing private incident memory. Both passes and failures
 are recorded as offline evidence; no incident is automatically marked resolved.
@@ -42,7 +45,7 @@ Reports include the Git commit and SHA-256 hashes of non-ignored source files
 under addons, patches, tools and .github. A before/after comparison rejects
 source changes during the run. Installed files and loaded clients are not
 included in that proof.
-The suite accounts for all 15 public addon folders plus InventoryCore,
+The suite covers the configured public addons plus InventoryCore,
 CoreManager local configuration, ReleasePackage, FastFollow and IncidentMemory.
 Coverage varies by addon; see [COVERAGE.md](COVERAGE.md). The
 roster-specific installed GearSwap tests remain separate and have documented
@@ -63,8 +66,12 @@ $node = 'C:\path\to\node.exe'
 ./addons/PartyTactics/tests/run_tests.ps1 -NodeExe $node
 ```
 
-Setup downloads the exact packages in `package-lock.json`.  Package install
-scripts are disabled.  Subsequent checks use the installed files offline.
+Setup downloads the exact Node packages in `package-lock.json` and the
+SHA-256-pinned Lupa 2.6 Windows wheel selected by `lua51-wheels.json` for
+64-bit CPython 3.11 through 3.14. Pass `-PythonExe` to setup when needed.
+Package install scripts are disabled. The Lua compiler wheel is extracted
+under ignored `.python-packages/`; it does not modify global Python.
+Subsequent checks use the installed files offline.
 Supply `-PythonExe` to the runner if Python is not available as `python`.
 
 The ConquestCash, ExpeditionGuide, JubileeKeeper, LocusPuller and SignetKeeper
@@ -83,6 +90,6 @@ reload addons, command clients or change PartyOps.  Existing simulated tests
 still have limits: passing this suite does not prove an encounter works in
 the game or reproduce the full real companion stack.
 
-Fengari and fengari-node-cli are MIT-licensed projects.  luaparse is
-MIT-licensed.  Their packages retain their upstream notices in
-`node_modules`; dependencies are installed, not bundled in the addon.
+Fengari, fengari-node-cli, luaparse, Lupa, and Lua use MIT licenses. Installed
+packages retain their upstream notices in `node_modules` and
+`.python-packages`; dependencies are installed, not bundled in the addon.

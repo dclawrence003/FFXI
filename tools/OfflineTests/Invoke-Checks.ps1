@@ -3,7 +3,7 @@
 param(
     [string]$NodeExe,
     [string]$PythonExe = 'python',
-    [ValidateSet('All','PartyTactics','ConquestCash','ExpeditionGuide','JubileeKeeper','LocusPuller','SignetKeeper','InventoryCore','CoreManager','ReleasePackage','FastFollow','IncidentMemory','Harness','AutoWS2','PartyCombat','PartyStart','CombatRecorder','LimbusTracker','THHUD','Roller2','SalvageCells','EventGuard')]
+    [ValidateSet('All','PartyTactics','Supplies','ConquestCash','ExpeditionGuide','JubileeKeeper','LocusPuller','SignetKeeper','InventoryCore','CoreManager','ReleasePackage','FastFollow','IncidentMemory','Harness','AutoWS2','PartyCombat','PartyStart','CombatRecorder','LimbusTracker','THHUD','Roller2','SalvageCells','EventGuard')]
     [string]$Suite = 'All',
     [string]$RecordIncident
 )
@@ -20,7 +20,7 @@ if (-not $NodeExe -and (Test-Path -LiteralPath $settingsPath)) {
 if (-not $NodeExe) { throw 'Supply -NodeExe pointing to Node 24.18.0, or configure local.settings.json.' }
 $tools = & (Join-Path $PSScriptRoot 'Resolve-TestTools.ps1') -NodeExe $NodeExe -PythonExe $PythonExe
 $suites = if ($Suite -eq 'All') {
-    @('PartyTactics','ConquestCash','ExpeditionGuide','JubileeKeeper','LocusPuller','SignetKeeper','InventoryCore','CoreManager','ReleasePackage','FastFollow','IncidentMemory','Harness','AutoWS2','PartyCombat','PartyStart','CombatRecorder','LimbusTracker','THHUD','Roller2','SalvageCells','EventGuard')
+    @('PartyTactics','Supplies','ConquestCash','ExpeditionGuide','JubileeKeeper','LocusPuller','SignetKeeper','InventoryCore','CoreManager','ReleasePackage','FastFollow','IncidentMemory','Harness','AutoWS2','PartyCombat','PartyStart','CombatRecorder','LimbusTracker','THHUD','Roller2','SalvageCells','EventGuard')
 } else { @($Suite) }
 $runId = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
 $reportRoot = Join-Path $PSScriptRoot "reports/$runId"

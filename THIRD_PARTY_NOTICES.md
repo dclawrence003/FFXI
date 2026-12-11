@@ -31,6 +31,29 @@ Codex remains credited as the development tool.  Upstream notices, including
 Akaden's and Selindrile's, are preserved.  This does not assert ownership of
 third-party code or guarantee copyright protection for every generated line.
 
+## Supplies
+
+`addons/Supplies/` is original work designed and directed by **Don Lawrence**,
+with code developed using **OpenAI Codex**, under its included MIT license.
+Windower's libraries (`config`, `packets`, LuaSocket) and item resources remain
+external dependencies; none are bundled. Their upstream notices continue to
+govern those dependencies.
+
+Protocol and behavior references, inspected October 31, 2026:
+
+- [Windower packet definitions](https://github.com/Windower/Lua/blob/dev/addons/libs/packets/fields.lua)
+- [atom0s/XiPackets shop-list documentation](https://github.com/atom0s/XiPackets/tree/main/world/server/0x003C)
+- [atom0s/XiPackets shop-open documentation](https://github.com/atom0s/XiPackets/tree/main/world/server/0x003E)
+  (item-count field inspected November 4, 2026)
+- [LandSandBoat Curio NPC](https://github.com/LandSandBoat/server/blob/base/scripts/zones/Port_San_dOria/npcs/Curio_Vendor_Moogle.lua)
+  and [shop implementation](https://github.com/LandSandBoat/server/blob/base/scripts/globals/shop.lua)
+
+LandSandBoat's GPL source and XiPackets documentation were consulted for
+protocol facts; no implementation or vendor stock table is redistributed.
+The existing ConquestCash and EventGuard code informed interaction ownership
+and interruption handling. Supplies does not copy their recovery sequence or
+inject local event-release packets. Emulator behavior is not retail validation.
+
 ## AutoWS / AutoWS2
 
 `addons/AutoWS2/` is a clean implementation inspired by AutoWS 0.3.1 by
@@ -171,9 +194,13 @@ Upstream: <https://github.com/AkadenTK/superwarp>
 
 ## Offline test dependencies
 
-The offline test tools install **Fengari/fengari-node-cli** and **luaparse**
-under their MIT licenses.  Their packages retain their authors' notices.
-These are development dependencies, not bundled game addons.
+The offline test tools install **Fengari/fengari-node-cli**, **luaparse**, and
+**Lupa 2.6**, including its selectable **Lua 5.1** runtime, under their MIT
+licenses.  Lupa retains Stefan Behnel's copyright; Lua retains the Lua.org
+and PUC-Rio copyright.  SHA-256-pinned Windows wheels are downloaded only by
+the development setup helper.  Installed packages retain their authors'
+notices in ignored dependency folders.  These are development dependencies,
+not bundled game addons.
 
 ## Preserved upstream modification candidates
 

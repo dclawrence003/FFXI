@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$NodeExe)
+param([Parameter(Mandatory)][string]$NodeExe, [string]$PythonExe = 'python')
 $ErrorActionPreference = 'Stop'
 $NodeExe = (Resolve-Path -LiteralPath $NodeExe).Path
 if ((& $NodeExe --version) -ne 'v24.18.0') {
@@ -20,3 +20,4 @@ try {
     $env:PATH = $previousPath
     Pop-Location
 }
+& (Join-Path $PSScriptRoot 'Initialize-Lua51.ps1') -PythonExe $PythonExe

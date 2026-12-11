@@ -31,6 +31,7 @@ limitations before use.
 
 | Project | Type | Purpose | Status |
 | --- | --- | --- | --- |
+| [Supplies](addons/Supplies/) | Windower addon | Curio medicine/food restocking and extra Grape Daifuku day orders | 40 offline scenarios; day-order retail acceptance pending |
 | [EventGuard](addons/EventGuard/) | Windower addon | Records NPC event state and offers cautious recovery commands for a client stuck in an interaction | Prototype |
 | [AutoWS2](addons/AutoWS2/) | Windower addon | Adds shadow-tested, TP-rate-aware AM3 reserve and hard 3000-TP reapplication safety | Prototype; Tizona validation |
 | [Roller2](addons/Roller2/) | Windower addon/fork | Iterates on Selindrile's Roller with safer Snake Eye sequencing | Prototype; live testing |

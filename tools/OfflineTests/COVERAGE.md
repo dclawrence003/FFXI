@@ -1,12 +1,13 @@
 # Offline coverage
 
-All 15 public addon folders have a central entry through `Invoke-Checks.ps1`.
+Public addon suites have a central entry through `Invoke-Checks.ps1`.
 This means repeatable execution of the listed checks, not complete addon or
 gameplay coverage. Use `-Suite <name>` while editing. The default runs every
 configured suite; GitHub uses the same entry.
 
 | Suite | Executed behavior | Important boundary |
 |---|---|---|
+| Supplies | Actual entry point, six stock profiles, complete shop lists, receipts, capacity/gil limits, stop/reconciliation, and extra Grape Daifuku day orders | Windower APIs, native packet encoding and server replies are simulated; loaded clients and retail day orders are separate acceptance |
 | PartyTactics | Profiles/runtimes, host/puller, six coordinator/consumer transition, real host and helper probes | Controller readiness and server responses still simulated; full job behavior omitted |
 | PartyCombat | Existing real combat runtime and source guards | Simulated targets, packets and client |
 | PartyStart | BRD reaction and RDM target/silence runtimes, source guards | Installed GearSwap parser test excluded; full job files omitted |

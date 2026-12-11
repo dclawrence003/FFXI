@@ -20,6 +20,7 @@ tools/InventoryCore/config.json
 # Archives and dependencies
 *.zip
 node_modules/
+/tools/OfflineTests/.python-packages/
 
 # OS/editor files
 .DS_Store
